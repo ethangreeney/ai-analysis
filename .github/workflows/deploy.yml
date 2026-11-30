@@ -7,7 +7,8 @@
 # this repo, which is why polling lives in a long-running job, not a cron here.
 # Pushes and manual runs always deploy. If the fetch fails (AA markup change,
 # API outage), the job fails before deploy and the site keeps serving the
-# last good build.
+# last good build — and opens an issue, so a stalled site never goes unnoticed
+# (AA retiring its old API stalled it for four weeks before anyone saw).
 name: Deploy
 
 on:
@@ -22,6 +23,7 @@ on:
 
 permissions:
   contents: write # polls commit dated snapshots to history/
+  issues: write # flag a failing refresh, and close the flag once it recovers
   pages: write
   id-token: write
 
@@ -132,3 +134,32 @@ jobs:
       - id: deployment
         if: steps.check.outputs.changed == 'true' || inputs.poll != true
         uses: actions/deploy-pages@v4
+
+      # One open issue while refreshes fail, mentioning the owner so GitHub
+      # notifies them even without watching the repo; the next run that gets
+      # through closes it.
+      - name: Flag a failing refresh
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          open=$(gh issue list --label data-refresh --state open --json number -q '.[0].number')
+          if [ -z "$open" ]; then
+            gh label create data-refresh --color d93f0b --description "The data refresh is failing" 2>/dev/null || true
+            gh issue create --label data-refresh --title "Data refresh is failing" \
+              --body "@$OWNER the site has stopped picking up new Artificial Analysis data. First failed run: $RUN_URL"
+          fi
+
+      - name: Clear the failing-refresh flag
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          for n in $(gh issue list --label data-refresh --state open --json number -q '.[].number'); do
+            gh issue close "$n" --comment "Refreshing again: $RUN_URL"
+          done

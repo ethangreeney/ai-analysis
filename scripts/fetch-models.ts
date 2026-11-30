@@ -2,9 +2,10 @@
  * Fetch model data and write src/data/models.json.
  *
  * Two sources:
- *   1. Artificial Analysis JSON API → intelligence index, per-token prices.
- *   2. AA's website /models/<x> page (HTML) → cost per Intelligence Index
- *      task AND per-variant end-to-end latency. The JSON API doesn't expose these.
+ *   1. Artificial Analysis JSON API (free tier) → intelligence index, cost per
+ *      Intelligence Index task, end-to-end response time, prices.
+ *   2. AA's leaderboard page (HTML) → open weights and short display names.
+ *      Optional: a broken scrape costs those extras, not the update.
  *
  * Run with: npm run fetch
  */
@@ -18,8 +19,9 @@ import fallbackMetrics from "./fallback-metrics.json";
 
 config();
 
-const API_URL = "https://artificialanalysis.ai/api/v2/data/llms/models";
-const SCRAPE_URL = "https://artificialanalysis.ai/models/gpt-5-5-medium"; // any model page works
+// The legacy /api/v2/data/llms/models was retired on 4 Nov 2026 (410 Gone).
+const API_URL = "https://artificialanalysis.ai/api/v2/language/models/free";
+const SCRAPE_URL = "https://artificialanalysis.ai/leaderboards/models";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT_PATH = resolve(__dirname, "..");
 const OUT_PATH = resolve(__dirname, "..", "src", "data", "models.json");
@@ -35,28 +37,12 @@ const MIN_TIMED_ROWS = 30;
 // (everything before March 2026) can still appear on the timelines.
 const V4_ARCHIVE_PATH = resolve(ROOT_PATH, "history", "2026-10-27.json");
 
-interface ModelSeed {
+/** July 2026 per-query timings, for models AA no longer times. */
+interface FallbackRow {
   slug: string;
-  displayName?: string;
-}
-
-interface ScrapedRow {
-  slug: string;
-  displayName?: string;
-  // Identity fields, only from the site's own model records. They let a model
-  // AA has published on the site but not yet in the API still make the map.
-  name?: string;
-  creator?: string;
-  releaseDate?: string;
-  costPerTask?: number; // weighted average USD per AA Intelligence Index task
-  pricePerMillion?: number;
-  e2eLatencyTotal?: number; // input + reasoning + answer (seconds)
-  e2eInputTime?: number;
+  e2eLatencyTotal?: number;
   e2eReasoningTime?: number;
-  e2eAnswerTime?: number;
-  intelligence?: number;
-  /** AA's "Open Weights / Proprietary" flag, from the site's model records. */
-  openWeights?: boolean;
+  pricePerMillion?: number;
 }
 
 interface FallbackMetricsSnapshot {
@@ -80,12 +66,55 @@ interface ApiModel {
   release_date?: string;
   model_creator?: { name?: string };
   evaluations?: {
-    artificial_analysis_intelligence_index?: number;
-    artificial_analysis_coding_index?: number;
+    artificial_analysis_intelligence_index?: number | null;
+    artificial_analysis_coding_index?: number | null;
   };
-  pricing?: { price_1m_blended_3_to_1?: number; price_1m_input_tokens?: number; price_1m_output_tokens?: number };
-  median_output_tokens_per_second?: number;
-  median_time_to_first_token_seconds?: number;
+  artificial_analysis_intelligence_index_cost?: { cost_per_task?: { total_cost?: number | null } | null } | null;
+  pricing?: { price_1m_input_tokens?: number | null; price_1m_output_tokens?: number | null };
+  performance?: {
+    median_output_tokens_per_second?: number | null;
+    median_time_to_first_token_seconds?: number | null;
+    median_end_to_end_response_time_seconds?: number | null;
+  } | null;
+}
+
+interface ApiPage {
+  intelligence_index_version?: number | string;
+  pagination?: { page: number; total_pages: number; has_more: boolean };
+  data?: ApiModel[];
+}
+
+async function fetchApiModels(apiKey: string): Promise<{ models: ApiModel[]; version: string | null }> {
+  const models: ApiModel[] = [];
+  let version: string | null = null;
+  for (let page = 1; page <= 50; page++) {
+    const res = await fetch(`${API_URL}?page=${page}`, { headers: { "x-api-key": apiKey } });
+    if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
+    const body = (await res.json()) as ApiPage;
+    models.push(...(body.data ?? []));
+    if (body.intelligence_index_version != null) version = String(body.intelligence_index_version);
+    if (!body.pagination?.has_more) break;
+  }
+  return { models, version };
+}
+
+/**
+ * The API's full name in the leaderboard's short style, for variants the
+ * leaderboard no longer lists: "Claude Fable 5.1 (Max, Default Fallback)" →
+ * "Claude Fable 5.1 (max)".
+ */
+function shortNameOf(name: string): string {
+  return name.replace(
+    /\s*\((max|xhigh|high|medium|low|minimal|non-reasoning|reasoning)(?:, default fallback)?\)$/i,
+    (_, effort: string) => ` (${effort.toLowerCase()})`,
+  );
+}
+
+/** AA's usual blend: three input tokens to every output token. */
+function blendedPrice(api: ApiModel | undefined): number | undefined {
+  const input = api?.pricing?.price_1m_input_tokens;
+  const output = api?.pricing?.price_1m_output_tokens;
+  return input != null && output != null ? (3 * input + output) / 4 : undefined;
 }
 
 export interface Model {
@@ -199,237 +228,66 @@ function findAllRegex(text: string, re: RegExp): { index: number; match: RegExpE
   return out;
 }
 
-function scrapeModels(html: string): Map<string, ScrapedRow> {
-  // The page embeds a streaming RSC payload with escaped JSON. Some newly-added
-  // models can have intelligence + latency before AA publishes eval-suite cost,
-  // so parse per-model entries instead of anchoring every row on the cost block.
-  const entryRe = /\{\\"additional_text\\":/g;
-  const slugRe = /\\"slug\\":\\"([a-z0-9\-]+)\\"/;
-  const shortNameRe = /\\"short_name\\":\\"([^\\"]+)\\"/;
-  const costPerTaskRe = /\\"intelligenceIndexCostPerTask\\":\{\\"cost\\":\{\\"total\\":([0-9.eE+\-]+)/;
-  const e2eRe = /\\"end_to_end_response_time_metrics\\":\{\\"input_time\\":([0-9.eE+\-]+),\\"reasoning_time\\":([0-9.eE+\-]+),\\"answer_time\\":([0-9.eE+\-]+),\\"total_time\\":([0-9.eE+\-]+)/;
-  const iiRe = /\\"intelligence_index\\":([0-9.eE+\-]+)/;
-
-  const entryStarts = findAllRegex(html, entryRe).map((entry) => entry.index);
-
-  const result = new Map<string, ScrapedRow>();
-
-  for (let i = 0; i < entryStarts.length; i += 1) {
-    const start = entryStarts[i];
-    const end = entryStarts[i + 1] ?? html.length;
-    const entry = html.slice(start, end);
-    const slug = entry.match(slugRe)?.[1];
-    const e2e = entry.match(e2eRe);
-    if (!slug || !e2e || result.has(slug)) continue;
-
-    const costPerTask = entry.match(costPerTaskRe)?.[1];
-    const intelligence = entry.match(iiRe)?.[1];
-    const shortName = entry.match(shortNameRe)?.[1];
-    result.set(slug, {
-      slug,
-      displayName: shortName == null ? undefined : decodeHtml(decodeJsonString(shortName)).replace(/\s+/g, " ").trim(),
-      costPerTask: costPerTask == null ? undefined : parseFloat(costPerTask),
-      e2eLatencyTotal: parseFloat(e2e[4]),
-      e2eInputTime: parseFloat(e2e[1]),
-      e2eReasoningTime: parseFloat(e2e[2]),
-      e2eAnswerTime: parseFloat(e2e[3]),
-      intelligence: intelligence == null ? undefined : parseFloat(intelligence),
+/**
+ * The leaderboard page's own model records: open weights and AA's short
+ * display name ("Gemini 4 Neon (medium)"), keyed by AA's model id, which the
+ * API shares. The page embeds them as escaped JSON in a Next.js stream; each
+ * record opens with its UUID and its release, and is read only up to the next
+ * record so one model's fields can never leak into another's.
+ */
+function scrapeLeaderboard(html: string): Map<string, { displayName?: string; openWeights?: boolean }> {
+  const starts = findAllRegex(html, /\{\\"id\\":\\"([0-9a-f-]{36})\\",\\"release\\":\{/g);
+  const result = new Map<string, { displayName?: string; openWeights?: boolean }>();
+  for (let i = 0; i < starts.length; i += 1) {
+    const { index, match } = starts[i];
+    const entry = html.slice(index, Math.min(starts[i + 1]?.index ?? html.length, index + 4000));
+    const shortName = entry.match(/\\"shortName\\":\\"([^\\"]+)\\"/)?.[1];
+    const openWeights = entry.match(/\\"isOpenWeights\\":(true|false)/)?.[1];
+    if (result.has(match[1])) continue;
+    result.set(match[1], {
+      displayName: shortName && decodeHtml(decodeJsonString(shortName)).replace(/\s+/g, " ").trim(),
+      openWeights: openWeights == null ? undefined : openWeights === "true",
     });
   }
-
-  // AA's Next.js stream now exposes model data with camelCase fields. These are
-  // the site's own model records, so they also carry the identity a model needs
-  // (name, creator, release date) — which matters because AA publishes new
-  // models here days before they reach the JSON API.
-  const nextEntryStarts = findAllRegex(html, /\{\\"id\\":\\"/g).map((entry) => entry.index);
-  for (let i = 0; i < nextEntryStarts.length; i += 1) {
-    const start = nextEntryStarts[i];
-    const end = nextEntryStarts[i + 1] ?? html.length;
-    const entry = html.slice(start, end);
-    // Only real model records: they open with a UUID id and their own slug.
-    // Page chrome also uses {"id": (e.g. "$undefined" on the FAQ block), and
-    // such a slice can run for hundreds of KB, mention a model's slug, and
-    // later hit an unrelated "shortName" — which once renamed Opus 5.5 "Legal".
-    if (!/^\{\\"id\\":\\"[0-9a-f]{8}-/.test(entry)) continue;
-    const slugMatch = entry.match(slugRe);
-    const slug = slugMatch?.[1];
-    if (!slug || slugMatch!.index! > 600) continue;
-
-    const current = result.get(slug) ?? { slug };
-    result.set(slug, current);
-
-    const shortName = entry.match(/\\"shortName\\":\\"([^\\"]+)\\"/)?.[1];
-    if (shortName) {
-      current.displayName = decodeHtml(decodeJsonString(shortName)).replace(/\s+/g, " ").trim();
-    }
-
-    // The first "name" in a record is the model's own (nested objects such as
-    // "release" come later). The creator is a nested record that starts with
-    // its own "id", so it lands in the next slice; pick it up from there.
-    const name = entry.match(/\\"name\\":\\"([^\\"]+)\\"/)?.[1];
-    if (name && !current.name) current.name = decodeHtml(decodeJsonString(name)).replace(/\s+/g, " ").trim();
-    const releaseDate = entry.match(/\\"releaseDate\\":\\"(\d{4}-\d{2}-\d{2})/)?.[1];
-    if (releaseDate) current.releaseDate = releaseDate;
-    if (/\\"creator\\":$/.test(entry.trimEnd())) {
-      const creator = html.slice(end, end + 600).match(/\\"name\\":\\"([^\\"]+)\\"/)?.[1];
-      if (creator) current.creator = decodeHtml(decodeJsonString(creator)).trim();
-    }
-    const blended = entry.match(/\\"price1mBlended0To3To1\\":([0-9.eE+\-]+)/)?.[1];
-    if (blended) current.pricePerMillion = parseFloat(blended);
-
-    const costPerTask = entry.match(
-      /\\"intelligenceIndexCostPerTask\\":\{\\"cost\\":\{\\"total\\":([0-9.eE+\-]+)/,
-    )?.[1];
-    if (costPerTask) current.costPerTask = parseFloat(costPerTask);
-
-    const e2e = entry.match(
-      /\\"endToEndResponseTime\\":\{\\"input\\":([0-9.eE+\-]+),\\"reasoning\\":([0-9.eE+\-]+),\\"answer\\":([0-9.eE+\-]+),\\"total\\":([0-9.eE+\-]+)/,
-    );
-    if (e2e) {
-      current.e2eInputTime = parseFloat(e2e[1]);
-      current.e2eReasoningTime = parseFloat(e2e[2]);
-      current.e2eAnswerTime = parseFloat(e2e[3]);
-      current.e2eLatencyTotal = parseFloat(e2e[4]);
-    }
-
-    const intelligence = entry.match(/\\"intelligenceIndex\\":([0-9.eE+\-]+)/)?.[1];
-    if (intelligence) current.intelligence = parseFloat(intelligence);
-
-    const openWeights = entry.match(/\\"isOpenWeights\\":(true|false)/)?.[1];
-    if (openWeights) current.openWeights = openWeights === "true";
-  }
-
-  const ldScripts = findAllRegex(
-    html,
-    /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g,
-  );
-
-  for (const { match } of ldScripts) {
-    let dataset: { name?: string; data?: unknown[] };
-    try {
-      dataset = JSON.parse(match[1]);
-    } catch {
-      continue;
-    }
-
-    if (!Array.isArray(dataset.data)) continue;
-
-    for (const item of dataset.data) {
-      if (item == null || typeof item !== "object") continue;
-      const row = item as Record<string, unknown>;
-      const detailsUrl = typeof row.detailsUrl === "string" ? row.detailsUrl : "";
-      const slug = detailsUrl.match(/^\/models\/([a-z0-9-]+)$/)?.[1];
-      if (!slug) continue;
-
-      const current = result.get(slug) ?? { slug };
-      result.set(slug, current);
-
-      if (typeof row.label === "string") {
-        current.displayName = decodeHtml(row.label).replace(/\s+/g, " ").trim();
-      }
-
-      if (dataset.name === "Cost per Task" && typeof row.costPerIntelligenceIndexTask === "number") {
-        current.costPerTask = row.costPerIntelligenceIndexTask;
-      }
-
-      if (dataset.name === "Cost per Intelligence Index Task" && current.costPerTask == null) {
-        const answer = typeof row.answer === "number" ? row.answer : 0;
-        const reasoning = typeof row.reasoning === "number" ? row.reasoning : 0;
-        const cacheWrite = typeof row.cacheWrite === "number" ? row.cacheWrite : 0;
-        const cacheHit = typeof row.cacheHit === "number" ? row.cacheHit : 0;
-        const input = typeof row.input === "number" ? row.input : 0;
-        const total = answer + reasoning + cacheWrite + cacheHit + input;
-        if (positiveFinite(total)) current.costPerTask = total;
-      }
-
-      if (dataset.name === "Price" && typeof row.pricePerMillionTokens === "number") {
-        current.pricePerMillion = row.pricePerMillionTokens;
-      }
-
-      if (dataset.name === "End-to-End Response Time") {
-        const answer = typeof row.answerTime === "number" ? row.answerTime : 0;
-        const reasoning = typeof row.reasoningTime === "number" ? row.reasoningTime : 0;
-        const input = typeof row.inputTime === "number" ? row.inputTime : 0;
-        const total = answer + reasoning + input;
-        if (positiveFinite(total)) {
-          current.e2eAnswerTime = answer;
-          current.e2eReasoningTime = reasoning;
-          current.e2eInputTime = input;
-          current.e2eLatencyTotal = total;
-        }
-      }
-
-      const intelligence =
-        typeof row.artificialAnalysisIntelligenceIndex === "number"
-          ? row.artificialAnalysisIntelligenceIndex
-          : typeof row.intelligenceIndex === "number"
-            ? row.intelligenceIndex
-            : undefined;
-      if (
-        intelligence != null &&
-        (dataset.name === "Intelligence" || dataset.name === "Artificial Analysis Intelligence Index")
-      ) {
-        current.intelligence = intelligence;
-      }
-    }
-  }
-
   return result;
 }
 
-function loadFallbackMetrics(): Map<string, ScrapedRow & { releaseDate?: string; addedAt?: string }> {
+function loadFallbackMetrics(): Map<string, FallbackRow> {
   const snapshot = fallbackMetrics as FallbackMetricsSnapshot;
-  const rows = new Map<string, ScrapedRow & { releaseDate?: string; addedAt?: string }>();
-
-  for (const row of snapshot.models) {
-    rows.set(row.slug, {
-      slug: row.slug,
-      displayName: row.displayName,
-      // Not cost: the snapshot priced Index v4.3's tasks, and v5's task set
-      // costs more to run (Opus 5.5 max: $5.98 → $10.04), so mixing would
-      // make old figures look cheap. Latency is per query, so it still holds.
-      costPerTask: undefined,
-      e2eLatencyTotal: row.e2eLatencyTotal ?? undefined,
-      e2eReasoningTime: row.reasoningTime ?? undefined,
-      pricePerMillion: row.pricePerMillion ?? undefined,
-      releaseDate: row.releaseDate ?? undefined,
-      addedAt: row.addedAt ?? undefined,
-    });
-  }
-
-  return rows;
+  // Not cost: the snapshot priced Index v4.3's tasks, and v5's task set costs
+  // more to run, so mixing would make old figures look cheap. Latency is per
+  // query, so it still holds.
+  return new Map(
+    snapshot.models.map((row) => [
+      row.slug,
+      {
+        slug: row.slug,
+        e2eLatencyTotal: row.e2eLatencyTotal ?? undefined,
+        e2eReasoningTime: row.reasoningTime ?? undefined,
+        pricePerMillion: row.pricePerMillion ?? undefined,
+      },
+    ]),
+  );
 }
 
-function mergeMetrics(
-  scraped: Map<string, ScrapedRow>,
-  fallback: Map<string, ScrapedRow & { releaseDate?: string; addedAt?: string }>,
-): Map<string, ScrapedRow & { releaseDate?: string; addedAt?: string }> {
-  const merged = new Map<string, ScrapedRow & { releaseDate?: string; addedAt?: string }>();
-
-  for (const [slug, row] of fallback) {
-    merged.set(slug, { ...row });
+/**
+ * Open weights as last recorded, for models the leaderboard no longer lists
+ * (it hides superseded variants): the previous snapshot, then the v4.3 one.
+ */
+function loadPriorOpenWeights(): Map<string, boolean> {
+  const prior = new Map<string, boolean>();
+  for (const path of [V4_ARCHIVE_PATH, OUT_PATH]) {
+    if (!existsSync(path)) continue;
+    try {
+      const snapshot = JSON.parse(readFileSync(path, "utf8")) as { models?: Partial<Model>[] };
+      for (const m of snapshot.models ?? []) {
+        if (m.slug && typeof m.openWeights === "boolean") prior.set(m.slug, m.openWeights);
+      }
+    } catch {
+      console.warn(`[warn] could not read open weights from ${path}`);
+    }
   }
-
-  for (const [slug, row] of scraped) {
-    const current = merged.get(slug) ?? { slug };
-    merged.set(slug, {
-      ...current,
-      ...row,
-      displayName: row.displayName ?? current.displayName,
-      name: row.name ?? current.name,
-      creator: row.creator ?? current.creator,
-      releaseDate: row.releaseDate ?? current.releaseDate,
-      costPerTask: positiveFinite(row.costPerTask) ? row.costPerTask : current.costPerTask,
-      e2eLatencyTotal: positiveFinite(row.e2eLatencyTotal) ? row.e2eLatencyTotal : current.e2eLatencyTotal,
-      e2eInputTime: row.e2eInputTime ?? current.e2eInputTime,
-      e2eReasoningTime: row.e2eReasoningTime ?? current.e2eReasoningTime,
-      e2eAnswerTime: row.e2eAnswerTime ?? current.e2eAnswerTime,
-      intelligence: positiveFinite(row.intelligence) ? row.intelligence : current.intelligence,
-      pricePerMillion: positiveFinite(row.pricePerMillion) ? row.pricePerMillion : current.pricePerMillion,
-    });
-  }
-
-  return merged;
+  return prior;
 }
 
 function decodeHtml(text: string): string {
@@ -449,45 +307,8 @@ function decodeJsonString(text: string): string {
   }
 }
 
-/** A site record complete enough to stand on its own when the API lacks it. */
-function isSiteOnlyCandidate(row: ScrapedRow): boolean {
-  return (
-    !!row.name &&
-    !!row.creator &&
-    positiveFinite(row.intelligence) &&
-    (positiveFinite(row.e2eLatencyTotal) || positiveFinite(row.costPerTask))
-  );
-}
-
-function buildModelSeeds(
-  metrics: Map<string, ScrapedRow>,
-  apiModels: ApiModel[],
-): ModelSeed[] {
-  const apiBySlug = new Map(apiModels.map((model) => [model.slug, model]));
-  const intelligenceOf = (slug: string) =>
-    apiBySlug.get(slug)?.evaluations?.artificial_analysis_intelligence_index ??
-    metrics.get(slug)?.intelligence ??
-    0;
-
-  const seeds = apiModels
-    .filter((api) => positiveFinite(api.evaluations?.artificial_analysis_intelligence_index))
-    .map((api) => ({
-      slug: api.slug,
-      displayName: metrics.get(api.slug)?.displayName ?? api.name,
-    }));
-
-  // New releases show up on the site before the API. Admit any site record
-  // that is complete on its own so the map never lags AA's own pages.
-  const siteOnly = [...metrics.values()].filter(
-    (row) => !apiBySlug.has(row.slug) && isSiteOnlyCandidate(row),
-  );
-  for (const row of siteOnly) seeds.push({ slug: row.slug, displayName: row.displayName ?? row.name! });
-
-  seeds.sort((a, b) => intelligenceOf(b.slug) - intelligenceOf(a.slug) || a.slug.localeCompare(b.slug));
-
-  console.log(`discovered ${seeds.length} model slugs with intelligence metrics`);
-  if (siteOnly.length) console.log(`site-only (not yet in API): ${siteOnly.map((r) => r.slug).join(", ")}`);
-  return seeds;
+function firstPositive(...values: (number | null | undefined)[]): number | null {
+  return values.find((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0) ?? null;
 }
 
 function positiveFinite(value: number | undefined): value is number {
@@ -607,61 +428,58 @@ async function main() {
   if (!apiKey) throw new Error("AA_API_KEY missing in .env");
 
   console.log(`fetching API ${API_URL} ...`);
-  const apiRes = await fetch(API_URL, { headers: { "x-api-key": apiKey } });
-  if (!apiRes.ok) throw new Error(`API ${apiRes.status}: ${await apiRes.text()}`);
-  const apiPayload = (await apiRes.json()) as ApiModel[] | { data?: ApiModel[] };
-  const apiModels: ApiModel[] = Array.isArray(apiPayload)
-    ? apiPayload
-    : apiPayload.data ?? [];
+  const { models: apiModels, version: apiIndexVersion } = await fetchApiModels(apiKey);
   console.log(`got ${apiModels.length} models from API`);
 
-  console.log(`scraping ${SCRAPE_URL} for cost per task + e2e response time ...`);
-  const scrapeRes = await fetch(SCRAPE_URL);
-  if (!scrapeRes.ok) throw new Error(`scrape ${scrapeRes.status}`);
-  const html = await scrapeRes.text();
-  const scraped = scrapeModels(html);
-  console.log(`scraped ${scraped.size} model entries`);
+  console.log(`scraping ${SCRAPE_URL} for open weights + display names ...`);
+  let html = "";
+  try {
+    const scrapeRes = await fetch(SCRAPE_URL);
+    if (!scrapeRes.ok) throw new Error(`HTTP ${scrapeRes.status}`);
+    html = await scrapeRes.text();
+  } catch (e) {
+    console.warn(`[warn] scrape failed (${e}); continuing on the API alone`);
+  }
+  const site = scrapeLeaderboard(html);
+  console.log(`scraped ${site.size} leaderboard records`);
   const fallback = loadFallbackMetrics();
-  console.log(`loaded ${fallback.size} fallback metric rows from ${fallbackMetrics.sourceFetchedAt}`);
-  const metrics = mergeMetrics(scraped, fallback);
-  const modelSeeds = buildModelSeeds(metrics, apiModels);
+  const priorOpen = loadPriorOpenWeights();
 
-  const apiBySlug = new Map(apiModels.map((model) => [model.slug, model]));
-
+  const scored = apiModels.filter((api) =>
+    positiveFinite(api.evaluations?.artificial_analysis_intelligence_index ?? undefined),
+  );
   const out: Model[] = [];
-  const missingMetrics: string[] = [];
-  const missingApi: string[] = [];
+  const notOnSite: string[] = [];
   const missingCost: string[] = [];
-  for (const { slug, displayName } of modelSeeds) {
-    const sc = metrics.get(slug);
-    if (!sc) {
-      missingMetrics.push(slug);
-    }
-
-    const api = apiBySlug.get(slug);
-    if (!api) {
-      missingApi.push(slug);
-      if (!sc || !isSiteOnlyCandidate(sc)) continue;
-    }
+  const unclassified: string[] = [];
+  for (const api of scored) {
+    const { slug } = api;
+    const listed = site.get(api.id);
+    if (!listed) notOnSite.push(slug);
+    const old = fallback.get(slug);
+    const costPerTask = firstPositive(api.artificial_analysis_intelligence_index_cost?.cost_per_task?.total_cost);
+    const openWeights = listed?.openWeights ?? priorOpen.get(slug) ?? null;
+    if (costPerTask == null) missingCost.push(slug);
+    if (openWeights == null) unclassified.push(slug);
 
     out.push({
       slug,
-      name: api?.name ?? sc!.name!,
-      displayName: displayName ?? api?.name ?? sc!.name!,
-      creator: api?.model_creator?.name ?? sc?.creator ?? "Unknown",
-      intelligence: api?.evaluations?.artificial_analysis_intelligence_index ?? sc?.intelligence ?? 0,
-      codingIndex: api?.evaluations?.artificial_analysis_coding_index ?? null,
-      costPerTask: positiveFinite(sc?.costPerTask) ? sc.costPerTask : null,
-      e2eLatency: positiveFinite(sc?.e2eLatencyTotal) ? sc.e2eLatencyTotal : null,
-      reasoningTime: sc?.e2eReasoningTime ?? null,
-      pricePerMillion: sc?.pricePerMillion ?? api?.pricing?.price_1m_blended_3_to_1 ?? 0,
-      outputTokensPerSecond: api?.median_output_tokens_per_second ?? 0,
-      ttft: api?.median_time_to_first_token_seconds ?? 0,
-      releaseDate: api?.release_date ?? sc?.releaseDate,
-      openWeights: sc?.openWeights ?? null,
+      name: api.name,
+      displayName: listed?.displayName ?? shortNameOf(api.name),
+      creator: api.model_creator?.name ?? "Unknown",
+      intelligence: api.evaluations!.artificial_analysis_intelligence_index!,
+      codingIndex: api.evaluations?.artificial_analysis_coding_index ?? null,
+      costPerTask,
+      e2eLatency: firstPositive(api.performance?.median_end_to_end_response_time_seconds, old?.e2eLatencyTotal),
+      reasoningTime: old?.e2eReasoningTime ?? null,
+      pricePerMillion: blendedPrice(api) ?? old?.pricePerMillion ?? 0,
+      outputTokensPerSecond: api.performance?.median_output_tokens_per_second ?? 0,
+      ttft: api.performance?.median_time_to_first_token_seconds ?? 0,
+      releaseDate: api.release_date,
+      openWeights,
     });
-    if (!positiveFinite(sc?.costPerTask)) missingCost.push(slug);
   }
+  out.sort((a, b) => b.intelligence - a.intelligence || a.slug.localeCompare(b.slug));
 
   const missingCoding = out.filter((m) => !positiveFinite(m.codingIndex ?? undefined)).map((m) => m.slug);
   const missingLatency = out.filter((m) => !positiveFinite(m.e2eLatency ?? undefined)).map((m) => m.slug);
@@ -673,9 +491,9 @@ async function main() {
   }
   warnList("rows without coding index", missingCoding);
   warnList("rows without end-to-end response time", missingLatency);
-  warnList("rows served from the site only (no API entry yet)", missingApi);
-  warnList("rows without scraped/fallback metrics", missingMetrics);
+  warnList("rows the leaderboard page doesn't list", notOnSite);
   warnList("rows without cost per task", missingCost);
+  warnList("rows without open-weights status", unclassified);
   console.log(`built ${out.length} model rows`);
 
   // Only once the measured rows have passed the floors above.
@@ -694,7 +512,9 @@ async function main() {
   // AA re-bases the Intelligence Index now and then (v4.1 → v4.2 moved every
   // model by 6–12 points). Record which version a snapshot was scored on so
   // the site can say so and day-to-day history can be read across a change.
-  const intelligenceIndexVersion = html.match(/Intelligence Index v(\d+(?:\.\d+)?)/)?.[1] ?? null;
+  const siteVersion = html.match(/Intelligence Index v(\d+(?:\.\d+)?)/)?.[1] ?? null;
+  const intelligenceIndexVersion =
+    siteVersion ?? (apiIndexVersion && !apiIndexVersion.includes(".") ? `${apiIndexVersion}.0` : apiIndexVersion);
   console.log(`intelligence index version: ${intelligenceIndexVersion ?? "unknown"}`);
 
   // First-seen tracking: keep each model's original addedAt, stamp newly seen
