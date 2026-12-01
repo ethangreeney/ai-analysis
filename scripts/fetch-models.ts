@@ -11,6 +11,7 @@
  */
 import { config } from "dotenv";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +37,14 @@ const MIN_TIMED_ROWS = 30;
 // The last snapshot scored on Index v4.3, kept so models v5 never scored
 // (everything before March 2026) can still appear on the timelines.
 const V4_ARCHIVE_PATH = resolve(ROOT_PATH, "history", "2026-10-27.json");
+// The free API allows 100 calls a day and pages at 200 models, so a full read
+// costs 4 calls: a refresh every 15 minutes would need 384. Polls (POLL=1)
+// read the unmetered leaderboard page first and only call the API when a
+// score, price or model changed there, or the data is this old (response
+// times drift without the leaderboard changing).
+const MAX_POLL_AGE_MS = 6 * 3_600_000;
+// Without the leaderboard to compare, poll at most this often.
+const MAX_BLIND_POLL_AGE_MS = 2 * 3_600_000;
 
 /** July 2026 per-query timings, for models AA no longer times. */
 interface FallbackRow {
@@ -233,23 +242,50 @@ function findAllRegex(text: string, re: RegExp): { index: number; match: RegExpE
  * display name ("Gemini 4 Neon (medium)"), keyed by AA's model id, which the
  * API shares. The page embeds them as escaped JSON in a Next.js stream; each
  * record opens with its UUID and its release, and is read only up to the next
- * record so one model's fields can never leak into another's.
+ * record so one model's fields can never leak into another's. The
+ * fingerprint (scores, cost, name; not the ever-moving speeds) tells a poll
+ * whether anything changed.
  */
-function scrapeLeaderboard(html: string): Map<string, { displayName?: string; openWeights?: boolean }> {
+function scrapeLeaderboard(html: string): Map<string, { displayName?: string; openWeights?: boolean; fingerprint: string }> {
   const starts = findAllRegex(html, /\{\\"id\\":\\"([0-9a-f-]{36})\\",\\"release\\":\{/g);
-  const result = new Map<string, { displayName?: string; openWeights?: boolean }>();
+  const result = new Map<string, { displayName?: string; openWeights?: boolean; fingerprint: string }>();
   for (let i = 0; i < starts.length; i += 1) {
     const { index, match } = starts[i];
     const entry = html.slice(index, Math.min(starts[i + 1]?.index ?? html.length, index + 4000));
     const shortName = entry.match(/\\"shortName\\":\\"([^\\"]+)\\"/)?.[1];
     const openWeights = entry.match(/\\"isOpenWeights\\":(true|false)/)?.[1];
     if (result.has(match[1])) continue;
+    const score = entry.match(/\\"intelligenceIndex\\":([0-9.eE+\-]+|null)/)?.[1];
+    const cost = entry.match(/\\"intelligenceIndexCostPerTask\\":([0-9.eE+\-]+|null)/)?.[1];
     result.set(match[1], {
+      fingerprint: [match[1], score, cost, openWeights, shortName].join("|"),
       displayName: shortName && decodeHtml(decodeJsonString(shortName)).replace(/\s+/g, " ").trim(),
       openWeights: openWeights == null ? undefined : openWeights === "true",
     });
   }
   return result;
+}
+
+/**
+ * What the leaderboard says, minus the speeds it refreshes constantly: which
+ * models are listed, their scores, task costs, open weights and names.
+ */
+function leaderboardDigest(site: Map<string, { fingerprint: string }>): string | null {
+  if (!site.size) return null;
+  const rows = [...site.values()].map((r) => r.fingerprint).sort();
+  return createHash("sha256").update(rows.join("\n")).digest("hex").slice(0, 16);
+}
+
+/** The snapshot already on disk (the live one, in CI): its age and digest. */
+function readPreviousSnapshot(): { fetchedAtMs: number; sourceDigest: string | null } | null {
+  if (!existsSync(OUT_PATH)) return null;
+  try {
+    const prev = JSON.parse(readFileSync(OUT_PATH, "utf8")) as { fetchedAt?: string; sourceDigest?: string };
+    const fetchedAtMs = Date.parse(prev.fetchedAt ?? "");
+    return Number.isFinite(fetchedAtMs) ? { fetchedAtMs, sourceDigest: prev.sourceDigest ?? null } : null;
+  } catch {
+    return null;
+  }
 }
 
 function loadFallbackMetrics(): Map<string, FallbackRow> {
@@ -427,10 +463,6 @@ async function main() {
   const apiKey = process.env.AA_API_KEY;
   if (!apiKey) throw new Error("AA_API_KEY missing in .env");
 
-  console.log(`fetching API ${API_URL} ...`);
-  const { models: apiModels, version: apiIndexVersion } = await fetchApiModels(apiKey);
-  console.log(`got ${apiModels.length} models from API`);
-
   console.log(`scraping ${SCRAPE_URL} for open weights + display names ...`);
   let html = "";
   try {
@@ -441,7 +473,23 @@ async function main() {
     console.warn(`[warn] scrape failed (${e}); continuing on the API alone`);
   }
   const site = scrapeLeaderboard(html);
-  console.log(`scraped ${site.size} leaderboard records`);
+  const sourceDigest = leaderboardDigest(site);
+  console.log(`scraped ${site.size} leaderboard records (digest ${sourceDigest ?? "none"})`);
+
+  const prev = readPreviousSnapshot();
+  if (process.env.POLL && prev) {
+    const age = Date.now() - prev.fetchedAtMs;
+    const unchanged = sourceDigest != null && sourceDigest === prev.sourceDigest;
+    if ((unchanged && age < MAX_POLL_AGE_MS) || (sourceDigest == null && age < MAX_BLIND_POLL_AGE_MS)) {
+      const hours = (age / 3_600_000).toFixed(1);
+      console.log(`leaderboard ${unchanged ? "unchanged" : "unreadable"} and data ${hours}h old; keeping it, no API calls`);
+      return;
+    }
+  }
+
+  console.log(`fetching API ${API_URL} ...`);
+  const { models: apiModels, version: apiIndexVersion } = await fetchApiModels(apiKey);
+  console.log(`got ${apiModels.length} models from API`);
   const fallback = loadFallbackMetrics();
   const priorOpen = loadPriorOpenWeights();
 
@@ -552,7 +600,13 @@ async function main() {
   writeFileSync(
     OUT_PATH,
     JSON.stringify(
-      { fetchedAt, intelligenceIndexVersion, scoreConversion: archived?.conversion ?? null, models: stamped },
+      {
+        fetchedAt,
+        intelligenceIndexVersion,
+        sourceDigest,
+        scoreConversion: archived?.conversion ?? null,
+        models: stamped,
+      },
       null,
       2,
     ),

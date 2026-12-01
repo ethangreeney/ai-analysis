@@ -75,6 +75,9 @@ jobs:
         env:
           AA_API_KEY: ${{ secrets.AA_API_KEY }}
           SKIP_SCREENSHOT: "1"
+          # AA's free API allows 100 calls a day, so polls only call it when
+          # the leaderboard page shows a change (or every 6 hours).
+          POLL: ${{ inputs.poll == true && '1' || '' }}
 
       - name: Validate fetched snapshot size
         run: |
