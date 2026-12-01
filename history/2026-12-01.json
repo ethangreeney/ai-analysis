@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-01T21:43:17.842Z",
+  "fetchedAt": "2026-12-01T23:28:28.691Z",
   "intelligenceIndexVersion": "5.0",
-  "sourceDigest": "41f80c8807cb2f54",
+  "sourceDigest": "1ee2f2702544f110",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.13803,
@@ -1038,7 +1038,7 @@
       "creator": "Amazon",
       "intelligence": 37.9,
       "codingIndex": null,
-      "costPerTask": 1.64,
+      "costPerTask": 1.651,
       "e2eLatency": null,
       "reasoningTime": null,
       "pricePerMillion": 1.5,
@@ -2211,7 +2211,7 @@
       "creator": "NVIDIA",
       "intelligence": 13.6,
       "codingIndex": null,
-      "costPerTask": 0.5453,
+      "costPerTask": 0.5088,
       "e2eLatency": 6.3,
       "reasoningTime": null,
       "pricePerMillion": 0.2375,
