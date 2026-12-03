@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-03T06:18:39.205Z",
+  "fetchedAt": "2026-12-03T08:48:56.581Z",
   "intelligenceIndexVersion": "5.0",
-  "sourceDigest": "dc04d1db7fe41162",
+  "sourceDigest": "7245da22aa210985",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.14394,
@@ -1761,6 +1761,23 @@
       "releaseDate": "2026-07-09",
       "openWeights": false,
       "addedAt": "2026-07-09"
+    },
+    {
+      "slug": "tencent-hy4-flash",
+      "name": "Tencent Hy4 Flash",
+      "displayName": "Tencent Hy4 Flash",
+      "creator": "Tencent",
+      "intelligence": 24,
+      "codingIndex": null,
+      "costPerTask": 0.0562,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 0.12250000000000001,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-11-16",
+      "openWeights": true,
+      "addedAt": "2026-11-16"
     },
     {
       "slug": "deepseek-v4-pro",
