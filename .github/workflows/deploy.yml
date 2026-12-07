@@ -7,8 +7,11 @@
 # this repo, which is why polling lives in a long-running job, not a cron here.
 # Pushes and manual runs always deploy. If the fetch fails (AA markup change,
 # API outage), the job fails before deploy and the site keeps serving the
-# last good build — and opens an issue, so a stalled site never goes unnoticed
-# (AA retiring its old API stalled it for four weeks before anyone saw).
+# last good build. Publishing retries on its own, since GitHub Pages often
+# fails a deploy for a minute or two. Only when refreshes keep failing for
+# about two hours does it open an issue (which emails the owner), so a real
+# stall never goes unnoticed (AA retiring its old API stalled it for four
+# weeks before anyone saw) but a passing GitHub hiccup never pages anyone.
 name: Deploy
 
 on:
@@ -22,6 +25,7 @@ on:
         default: false
 
 permissions:
+  actions: read # look back at recent runs before raising the alarm
   contents: write # polls commit dated snapshots to history/
   issues: write # flag a failing refresh, and close the flag once it recovers
   pages: write
@@ -42,7 +46,7 @@ jobs:
     timeout-minutes: 30
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url || steps.deployment_final.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -134,26 +138,65 @@ jobs:
         with:
           path: dist
 
+      # GitHub Pages regularly fails a deploy with "try again later" or loses
+      # the uploaded artifact for a moment, so try three times: straight away,
+      # after a minute, and after two more minutes with a fresh upload.
       - id: deployment
         if: steps.check.outputs.changed == 'true' || inputs.poll != true
+        continue-on-error: true
         uses: actions/deploy-pages@v4
 
-      # One open issue while refreshes fail, mentioning the owner so GitHub
-      # notifies them even without watching the repo; the next run that gets
-      # through closes it.
+      - name: Wait before retrying the publish
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait, then upload the site again
+        if: steps.deployment_retry.outcome == 'failure'
+        run: sleep 120
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.deployment_retry.outcome == 'failure'
+        with:
+          path: dist
+          name: github-pages-retry
+
+      - id: deployment_final
+        if: steps.deployment_retry.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-retry
+
+      # One open issue once refreshes have failed for about two hours straight
+      # (this run plus the seven before it, 15 minutes apart), mentioning the
+      # owner so GitHub emails them even without watching the repo. A single
+      # failure in between successes is a blip and stays quiet. The next run
+      # that gets through closes the issue.
       - name: Flag a failing refresh
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           OWNER: ${{ github.repository_owner }}
         run: |
+          earlier=$(gh run list --workflow deploy.yml --status completed --limit 30 \
+            --json databaseId,conclusion \
+            -q "[.[] | select(.databaseId != $RUN_ID and .conclusion != \"cancelled\" and .conclusion != \"skipped\")][:7] | map(.conclusion)")
+          if [ "$(jq 'length' <<<"$earlier")" -lt 7 ] || jq -e 'any(. == "success")' <<<"$earlier" >/dev/null; then
+            echo "A recent refresh succeeded, so this is a blip; not raising the alarm yet."
+            exit 0
+          fi
           open=$(gh issue list --label data-refresh --state open --json number -q '.[0].number')
           if [ -z "$open" ]; then
             gh label create data-refresh --color d93f0b --description "The data refresh is failing" 2>/dev/null || true
             gh issue create --label data-refresh --title "Data refresh is failing" \
-              --body "@$OWNER the site has stopped picking up new Artificial Analysis data. First failed run: $RUN_URL"
+              --body "@$OWNER the site has not picked up new Artificial Analysis data for about two hours; every refresh since has failed. Latest failed run: $RUN_URL"
           fi
 
       - name: Clear the failing-refresh flag
