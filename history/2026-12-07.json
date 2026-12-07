@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-07T18:34:52.015Z",
+  "fetchedAt": "2026-12-07T20:05:25.219Z",
   "intelligenceIndexVersion": "5.0",
-  "sourceDigest": "a2865428dffa90c0",
+  "sourceDigest": "34ebdd3aadf0eaac",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.14394,
@@ -727,8 +727,8 @@
     },
     {
       "slug": "minimax-m4",
-      "name": "MiniMax-M4",
-      "displayName": "MiniMax-M4",
+      "name": "MiniMax-M4 (Max)",
+      "displayName": "MiniMax-M4 (max)",
       "creator": "MiniMax",
       "intelligence": 47,
       "codingIndex": null,
