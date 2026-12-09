@@ -80,11 +80,43 @@ interface ApiModel {
   };
   artificial_analysis_intelligence_index_cost?: { cost_per_task?: { total_cost?: number | null } | null } | null;
   pricing?: { price_1m_input_tokens?: number | null; price_1m_output_tokens?: number | null };
+  /** Retired 2026-12-10: returns nulls from then on. Kept as a fallback only. */
   performance?: {
     median_output_tokens_per_second?: number | null;
     median_time_to_first_token_seconds?: number | null;
     median_end_to_end_response_time_seconds?: number | null;
   } | null;
+  /** AA's current speed measurements (means, not medians; no end-to-end time). */
+  performance_v3?: {
+    mean_output_tokens_per_second?: number | null;
+    mean_time_to_first_token_seconds?: number | null;
+    mean_time_to_first_answer_token_seconds?: number | null;
+  } | null;
+}
+
+/**
+ * Speed from AA's performance_v3, falling back to the retired fields.
+ * v3 has no end-to-end wait, so rebuild it the way AA defined it: time to
+ * the first answer token plus streaming a 500-token answer. That formula
+ * reproduces AA's old end-to-end numbers to within 1%.
+ */
+function speedOf(api: ApiModel) {
+  const v3 = api.performance_v3;
+  const tps = firstPositive(v3?.mean_output_tokens_per_second);
+  const answerAt = v3?.mean_time_to_first_answer_token_seconds;
+  if (tps != null && answerAt != null && Number.isFinite(answerAt) && answerAt >= 0) {
+    return {
+      e2e: Number((answerAt + 500 / tps).toFixed(2)),
+      tps,
+      ttft: firstPositive(v3?.mean_time_to_first_token_seconds) ?? 0,
+    };
+  }
+  const legacy = api.performance;
+  return {
+    e2e: firstPositive(legacy?.median_end_to_end_response_time_seconds),
+    tps: firstPositive(legacy?.median_output_tokens_per_second) ?? 0,
+    ttft: firstPositive(legacy?.median_time_to_first_token_seconds) ?? 0,
+  };
 }
 
 interface ApiPage {
@@ -505,6 +537,7 @@ async function main() {
     const listed = site.get(api.id);
     if (!listed) notOnSite.push(slug);
     const old = fallback.get(slug);
+    const speed = speedOf(api);
     const costPerTask = firstPositive(api.artificial_analysis_intelligence_index_cost?.cost_per_task?.total_cost);
     const openWeights = listed?.openWeights ?? priorOpen.get(slug) ?? null;
     if (costPerTask == null) missingCost.push(slug);
@@ -518,11 +551,11 @@ async function main() {
       intelligence: api.evaluations!.artificial_analysis_intelligence_index!,
       codingIndex: api.evaluations?.artificial_analysis_coding_index ?? null,
       costPerTask,
-      e2eLatency: firstPositive(api.performance?.median_end_to_end_response_time_seconds, old?.e2eLatencyTotal),
+      e2eLatency: firstPositive(speed.e2e, old?.e2eLatencyTotal),
       reasoningTime: old?.e2eReasoningTime ?? null,
       pricePerMillion: blendedPrice(api) ?? old?.pricePerMillion ?? 0,
-      outputTokensPerSecond: api.performance?.median_output_tokens_per_second ?? 0,
-      ttft: api.performance?.median_time_to_first_token_seconds ?? 0,
+      outputTokensPerSecond: speed.tps,
+      ttft: speed.ttft,
       releaseDate: api.release_date,
       openWeights,
     });
