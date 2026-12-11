@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-11T19:34:55.486Z",
+  "fetchedAt": "2026-12-11T20:19:43.901Z",
   "intelligenceIndexVersion": "5.0",
-  "sourceDigest": "b4c5a80e8615ea93",
+  "sourceDigest": "c9b1fd1fcc65472e",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.14394,
@@ -1659,6 +1659,23 @@
       "releaseDate": "2026-11-05",
       "openWeights": true,
       "addedAt": "2026-11-05"
+    },
+    {
+      "slug": "reflection-beam-2-0-pre-rl-checkpoint",
+      "name": "Beam 2.0 (Pre-RL Checkpoint)",
+      "displayName": "Beam 2.0 (Pre-RL Checkpoint)",
+      "creator": "Reflection",
+      "intelligence": 31,
+      "codingIndex": null,
+      "costPerTask": null,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 0,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-11",
+      "openWeights": false,
+      "addedAt": "2026-12-11"
     },
     {
       "slug": "claude-haiku-5-5-high",
