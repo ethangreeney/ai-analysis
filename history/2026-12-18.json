@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-18T21:43:45.162Z",
+  "fetchedAt": "2026-12-18T23:58:55.964Z",
   "intelligenceIndexVersion": "5.1",
-  "sourceDigest": "95447ccd644841a7",
+  "sourceDigest": "a3ef6790b3b6f853",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.06969,
@@ -1081,6 +1081,23 @@
       "releaseDate": "2026-11-23",
       "openWeights": true,
       "addedAt": "2026-11-23"
+    },
+    {
+      "slug": "ling-3-2-flash",
+      "name": "Ling 3.2 Flash",
+      "displayName": "Ling 3.2 Flash",
+      "creator": "InclusionAI",
+      "intelligence": 29,
+      "codingIndex": null,
+      "costPerTask": 1.05,
+      "e2eLatency": 42.08,
+      "reasoningTime": null,
+      "pricePerMillion": 0.11124999999999999,
+      "outputTokensPerSecond": 98,
+      "ttft": 3.43,
+      "releaseDate": "2026-12-05",
+      "openWeights": true,
+      "addedAt": "2026-12-05"
     },
     {
       "slug": "claude-sonnet-5-5-medium",
