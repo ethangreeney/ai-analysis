@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-18T07:41:35.300Z",
+  "fetchedAt": "2026-12-18T08:26:40.371Z",
   "intelligenceIndexVersion": "5.0",
-  "sourceDigest": "67ebe8c761740688",
+  "sourceDigest": "4c079dae0c413991",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.13206,
@@ -1283,7 +1283,7 @@
       "outputTokensPerSecond": 0,
       "ttft": 0,
       "releaseDate": "2026-12-14",
-      "openWeights": null,
+      "openWeights": true,
       "addedAt": "2026-12-14"
     },
     {
