@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-21T19:08:21.281Z",
+  "fetchedAt": "2026-12-21T19:53:26.416Z",
   "intelligenceIndexVersion": "5.1",
-  "sourceDigest": "a71c3695985142df",
+  "sourceDigest": "1cee87a7f331202f",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.06969,
@@ -11,6 +11,23 @@
     "overlap": 44
   },
   "models": [
+    {
+      "slug": "claude-opus-5-6",
+      "name": "Claude Opus 5.6 (Max, Default Fallback)",
+      "displayName": "Claude Opus 5.6 (max)",
+      "creator": "Anthropic",
+      "intelligence": 65,
+      "codingIndex": null,
+      "costPerTask": 11.37,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 8,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
+    },
     {
       "slug": "claude-fable-5-2",
       "name": "Claude Fable 5.2 (Max, Default Fallback)",
@@ -27,6 +44,40 @@
       "releaseDate": "2026-11-09",
       "openWeights": false,
       "addedAt": "2026-11-09"
+    },
+    {
+      "slug": "claude-opus-5-6-xhigh",
+      "name": "Claude Opus 5.6 (Xhigh, Default Fallback)",
+      "displayName": "Claude Opus 5.6 (xhigh)",
+      "creator": "Anthropic",
+      "intelligence": 62,
+      "codingIndex": null,
+      "costPerTask": 3.35,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 8,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
+    },
+    {
+      "slug": "claude-opus-5-6-high",
+      "name": "Claude Opus 5.6 (High, Default Fallback)",
+      "displayName": "Claude Opus 5.6 (high)",
+      "creator": "Anthropic",
+      "intelligence": 61,
+      "codingIndex": null,
+      "costPerTask": 2.12,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 8,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
     },
     {
       "slug": "gpt-6-3-astra",
@@ -61,6 +112,57 @@
       "releaseDate": "2026-11-09",
       "openWeights": false,
       "addedAt": "2026-11-09"
+    },
+    {
+      "slug": "claude-opus-5-6-low",
+      "name": "Claude Opus 5.6 (Low, Default Fallback)",
+      "displayName": "Claude Opus 5.6 (low)",
+      "creator": "Anthropic",
+      "intelligence": 59,
+      "codingIndex": null,
+      "costPerTask": 1.42,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 8,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
+    },
+    {
+      "slug": "claude-opus-5-6-medium",
+      "name": "Claude Opus 5.6 (Medium, Default Fallback)",
+      "displayName": "Claude Opus 5.6 (medium)",
+      "creator": "Anthropic",
+      "intelligence": 59,
+      "codingIndex": null,
+      "costPerTask": 1.58,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 8,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
+    },
+    {
+      "slug": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6 (Max, Default Fallback)",
+      "displayName": "Claude Sonnet 5.6 (max)",
+      "creator": "Anthropic",
+      "intelligence": 59,
+      "codingIndex": null,
+      "costPerTask": 7.82,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 4,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
     },
     {
       "slug": "gemini-4-neon",
@@ -129,6 +231,23 @@
       "releaseDate": "2026-12-11",
       "openWeights": false,
       "addedAt": "2026-12-11"
+    },
+    {
+      "slug": "claude-sonnet-5-6-xhigh",
+      "name": "Claude Sonnet 5.6 (Xhigh, Default Fallback)",
+      "displayName": "Claude Sonnet 5.6 (xhigh)",
+      "creator": "Anthropic",
+      "intelligence": 57,
+      "codingIndex": null,
+      "costPerTask": 2.8,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 4,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
     },
     {
       "slug": "gemini-4-neon-high",
@@ -231,6 +350,23 @@
       "releaseDate": "2026-09-22",
       "openWeights": false,
       "addedAt": "2026-09-17"
+    },
+    {
+      "slug": "claude-sonnet-5-6-high",
+      "name": "Claude Sonnet 5.6 (High, Default Fallback)",
+      "displayName": "Claude Sonnet 5.6 (high)",
+      "creator": "Anthropic",
+      "intelligence": 54,
+      "codingIndex": null,
+      "costPerTask": 1.4,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 4,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
     },
     {
       "slug": "gpt-6-2-sol",
@@ -420,6 +556,23 @@
       "addedAt": "2026-12-18"
     },
     {
+      "slug": "claude-sonnet-5-6-medium",
+      "name": "Claude Sonnet 5.6 (Medium, Default Fallback)",
+      "displayName": "Claude Sonnet 5.6 (medium)",
+      "creator": "Anthropic",
+      "intelligence": 49,
+      "codingIndex": null,
+      "costPerTask": 0.73,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 4,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
+    },
+    {
       "slug": "claude-opus-5-5-high",
       "name": "Claude Opus 5.5 (High, Default Fallback)",
       "displayName": "Claude Opus 5.5 (high)",
@@ -503,6 +656,23 @@
       "releaseDate": "2026-09-28",
       "openWeights": false,
       "addedAt": "2026-09-28"
+    },
+    {
+      "slug": "claude-sonnet-5-6-low",
+      "name": "Claude Sonnet 5.6 (Low, Default Fallback)",
+      "displayName": "Claude Sonnet 5.6 (low)",
+      "creator": "Anthropic",
+      "intelligence": 46,
+      "codingIndex": null,
+      "costPerTask": 0.55,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 4,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
     },
     {
       "slug": "muse-wonder-full",
