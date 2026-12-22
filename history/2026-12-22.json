@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-22T02:09:29.323Z",
+  "fetchedAt": "2026-12-22T02:54:44.510Z",
   "intelligenceIndexVersion": "5.1",
-  "sourceDigest": "fda3a2447f5431c8",
+  "sourceDigest": "77466710b570a197",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.06969,
@@ -724,6 +724,23 @@
       "releaseDate": "2026-10-23",
       "openWeights": true,
       "addedAt": "2026-10-23"
+    },
+    {
+      "slug": "kimi-k3-2-flash",
+      "name": "Kimi K3.2 Flash",
+      "displayName": "Kimi K3.2 Flash",
+      "creator": "Kimi",
+      "intelligence": 43,
+      "codingIndex": null,
+      "costPerTask": null,
+      "e2eLatency": null,
+      "reasoningTime": null,
+      "pricePerMillion": 0,
+      "outputTokensPerSecond": 0,
+      "ttft": 0,
+      "releaseDate": "2026-12-21",
+      "openWeights": false,
+      "addedAt": "2026-12-21"
     },
     {
       "slug": "minimax-m4",
