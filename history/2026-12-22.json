@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-22T17:12:13.287Z",
+  "fetchedAt": "2026-12-22T21:27:38.973Z",
   "intelligenceIndexVersion": "5.1",
-  "sourceDigest": "802ad540c07a3c11",
+  "sourceDigest": "9462c8488259a5a7",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.06969,
@@ -727,8 +727,8 @@
     },
     {
       "slug": "kimi-k3-2-flash",
-      "name": "Kimi K3.2 Flash",
-      "displayName": "Kimi K3.2 Flash",
+      "name": "Kimi K3.2 Flash (Max)",
+      "displayName": "Kimi K3.2 Flash (Max)",
       "creator": "Kimi",
       "intelligence": 43,
       "codingIndex": null,
@@ -1277,11 +1277,11 @@
       "intelligence": 31,
       "codingIndex": null,
       "costPerTask": 0.69,
-      "e2eLatency": 24.41,
+      "e2eLatency": 24.3,
       "reasoningTime": null,
       "pricePerMillion": 0.5249999999999999,
-      "outputTokensPerSecond": 251,
-      "ttft": 0.96,
+      "outputTokensPerSecond": 258,
+      "ttft": 0.98,
       "releaseDate": "2026-10-17",
       "openWeights": true,
       "addedAt": "2026-10-17"
