@@ -1,7 +1,7 @@
 {
-  "fetchedAt": "2026-12-22T16:12:07.158Z",
+  "fetchedAt": "2026-12-22T17:12:13.287Z",
   "intelligenceIndexVersion": "5.1",
-  "sourceDigest": "af19a6d6371b6cf6",
+  "sourceDigest": "802ad540c07a3c11",
   "scoreConversion": {
     "from": "4.3",
     "scale": 0.06969,
@@ -732,10 +732,10 @@
       "creator": "Kimi",
       "intelligence": 43,
       "codingIndex": null,
-      "costPerTask": null,
+      "costPerTask": 1.54,
       "e2eLatency": null,
       "reasoningTime": null,
-      "pricePerMillion": 0,
+      "pricePerMillion": 0.5249999999999999,
       "outputTokensPerSecond": 0,
       "ttft": 0,
       "releaseDate": "2026-12-21",
